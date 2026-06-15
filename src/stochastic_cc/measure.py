@@ -166,11 +166,15 @@ def mock_factory(plan_latency_s: float = 0.003) -> PlannerFactory:
     return make
 
 
-def llm_factory(model: str = "qwen2.5:7b-instruct") -> PlannerFactory:
+def llm_factory(model: str = "qwen2.5:7b-instruct", cache=None) -> PlannerFactory:
+    """Factory for the real LLM planner. A shared ``cache`` (recommended for
+    sweeps) lets repeated (window, goal) states reuse plans across runs."""
     from .agent.llm_planner import OllamaPlanner, PromptCache
 
+    cache = cache if cache is not None else PromptCache(
+        os.path.join(".cache", f"sweep_{model.replace(':', '_')}.json"))
+
     def make(sc: Scenario):
-        cache = PromptCache(os.path.join(".cache", f"sweep_{model.replace(':', '_')}.json"))
         return OllamaPlanner(sc.width, sc.height, sc.walls, model=model,
                              cache=cache, num_predict=48)
     return make
@@ -193,23 +197,40 @@ def main() -> None:
     agents = [int(a) for a in args.agents.split(",")]
     policies = args.policies.split(",")
     seeds = list(range(args.seeds))
-    factory = mock_factory() if args.planner == "mock" else llm_factory()
 
-    rows = sweep(modes, agents, policies, seeds, planner_factory=factory,
-                 width=args.width, height=args.height, max_steps=args.max_steps)
+    cache = None
+    if args.planner == "mock":
+        factory = mock_factory()
+    else:
+        from .agent.llm_planner import PromptCache
+        cache = PromptCache(os.path.join(".cache", "sweep_qwen.json"))
+        factory = llm_factory(cache=cache)
 
+    conditions = [Condition(mode=m, n_agents=n, policy=p,
+                            width=args.width, height=args.height, max_steps=args.max_steps)
+                  for m in modes for n in agents for p in policies]
     out_json = os.path.join(RESULTS_DIR, f"measure_{args.planner}.json")
-    with open(out_json, "w", encoding="utf-8") as fh:
-        json.dump(rows, fh, indent=2)
-    fig_q_vs_contention(rows, os.path.join(RESULTS_DIR, f"measure_{args.planner}_q.png"))
-    fig_cost_vs_contention(rows, os.path.join(RESULTS_DIR, f"measure_{args.planner}_cost.png"))
+    q_png = os.path.join(RESULTS_DIR, f"measure_{args.planner}_q.png")
+    cost_png = os.path.join(RESULTS_DIR, f"measure_{args.planner}_cost.png")
 
-    print(f"planner={args.planner}  conditions={len(rows)}  results -> {out_json}")
-    for r in rows:
-        q = f"{r['q_mean']:.2f}" if r["q_mean"] is not None else "n/a"
-        print(f"  {r['mode']:>10} n={r['n_agents']} {r['policy']:>6}: "
-              f"oracle={r['oracle_calls_mean']:.0f} conflicts={r['conflicts_mean']:.0f} "
-              f"q={q} reached={r['reached_frac_mean']:.2f} collisions={r['collisions']}")
+    print(f"planner={args.planner}  conditions={len(conditions)}  seeds={len(seeds)}", flush=True)
+    rows: list[dict] = []
+    for i, cond in enumerate(conditions, 1):
+        row = run_condition(cond, seeds, planner_factory=factory)
+        rows.append(row)
+        # checkpoint after every condition so a multi-hour run is crash-safe
+        with open(out_json, "w", encoding="utf-8") as fh:
+            json.dump(rows, fh, indent=2)
+        if cache is not None:
+            cache.save()
+        fig_q_vs_contention(rows, q_png)
+        fig_cost_vs_contention(rows, cost_png)
+        q = f"{row['q_mean']:.2f}" if row["q_mean"] is not None else "n/a"
+        print(f"[{i}/{len(conditions)}] {cond.mode:>10} n={cond.n_agents} {cond.policy:>6}: "
+              f"oracle={row['oracle_calls_mean']:.0f} conflicts={row['conflicts_mean']:.0f} "
+              f"q={q} reached={row['reached_frac_mean']:.2f} collisions={row['collisions']}",
+              flush=True)
+    print(f"done -> {out_json}", flush=True)
 
 
 if __name__ == "__main__":
