@@ -201,7 +201,8 @@ class Point:
 
 
 def run_point(n_agents: int, m_resources: int, policy: str, seeds: list[int],
-              claims_target: int = 20, planner_factory=None, hold_s: float = 0.0) -> Point:
+              claims_target: int = 20, planner_factory=None, hold_s: float = 0.0,
+              attempt_mult: int = 4) -> Point:
     opc, cpc, qs = [], [], []
     collisions = 0
     for seed in seeds:
@@ -210,7 +211,9 @@ def run_point(n_agents: int, m_resources: int, policy: str, seeds: list[int],
         metrics = MetricsLogger(run_id=f"rb-{policy}-{seed}")
         planner = (planner_factory(seed) if planner_factory
                    else MockResourcePlanner(seed=seed))
-        max_attempts = claims_target * (n_agents + m_resources) * 4
+        # high cap so replan can actually complete every claim (no cap artifact);
+        # cache keeps wall-clock low even when replan makes many calls.
+        max_attempts = claims_target * (n_agents + m_resources) * attempt_mult
 
         threads = [threading.Thread(target=run_agent,
                                     args=(store, planner, f"a{i}", m_resources, policy,
@@ -240,13 +243,14 @@ def run_point(n_agents: int, m_resources: int, policy: str, seeds: list[int],
 
 
 def sweep(m_resources: int, agent_counts, seeds, claims_target: int = 20,
-          planner_factory=None, hold_s: float = 0.0) -> list[Point]:
+          planner_factory=None, hold_s: float = 0.0, attempt_mult: int = 4) -> list[Point]:
     pts: list[Point] = []
     for n in agent_counts:
         for policy in ("replan", "repair"):
             pts.append(run_point(n, m_resources, policy, list(seeds),
                                  claims_target=claims_target,
-                                 planner_factory=planner_factory, hold_s=hold_s))
+                                 planner_factory=planner_factory, hold_s=hold_s,
+                                 attempt_mult=attempt_mult))
     return pts
 
 
@@ -280,6 +284,8 @@ def main() -> None:
     ap.add_argument("--seeds", type=int, default=6)
     ap.add_argument("--claims", type=int, default=20)
     ap.add_argument("--hold", type=float, default=0.0, help="resource hold time (s)")
+    ap.add_argument("--attempt-mult", type=int, default=4,
+                    help="max attempts per claim multiplier (raise so replan completes)")
     args = ap.parse_args()
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
@@ -308,7 +314,8 @@ def main() -> None:
     for n in agent_counts:
         for policy in ("replan", "repair"):
             p = run_point(n, args.resources, policy, list(range(args.seeds)),
-                          claims_target=args.claims, planner_factory=factory, hold_s=args.hold)
+                          claims_target=args.claims, planner_factory=factory,
+                          hold_s=args.hold, attempt_mult=args.attempt_mult)
             pts.append(p)
             if args.planner == "llm":
                 cache.save()
