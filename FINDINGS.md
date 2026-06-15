@@ -55,9 +55,22 @@ be **measured**. This humility is baked into Paper C.
 - **Organic real-LLM sweeps:** **no clear gap** — replan ≈ repair oracle counts
   (e.g. 14b bottleneck n=10: 472 vs 442). Root cause: conflict counts stay low
   (1–13/condition) because weak planners don't *sustain* contention.
-- **In progress:** forced-contention microbench with a real LLM (long think-window
-  widens the TOCTOU window) → `results/microbench_llm_cost_gap.png`. This is the
-  decisive measurement.
+- **Forced-contention real LLM (decisive run, 5×5, qwen-7b, n=4/8/12):** gap stays
+  **small, ~1.04–1.07×**, because **per-move conflict rate is inherently low
+  (~3–7%)** even at 48% occupancy. `results/microbench_llm_cost_gap.png`.
+
+### Why the gap is small in grids (key diagnosis)
+
+The scaling law `1/(1-q)` only bites at **high contention intensity rho** (where
+`p = e^{-rho}` is small, i.e. most moves conflict). Grid navigation operates at
+**low rho**: an agent picks among several free neighbours, so two agents rarely
+target the *same* cell in the *same* think-window. Conflict rate ~5% ⇒
+rho ≈ 0.05 ⇒ replan ≈ 1.05, repair ≈ 1.01 ⇒ ratio ~1.04. The measurements match.
+
+**Implication:** the spatial grid (MAPF) is a *low-benefit regime* for the cost
+story. A large gap requires a **resource-scarce domain** (many agents, few shared
+resources — dining-philosophers style) that pushes rho high. That is a different
+experiment, and must be framed carefully to avoid looking cherry-picked.
 
 ## 5. Scaling law and cost projections
 
@@ -95,5 +108,17 @@ spec/    CAC.tla (+ how to run TLC)
 ## 8. Honest current verdict
 
 Workshop / solid-venue worthy **now** (verified artifact + characterization +
-honest negative results). Top-tier hinges on **#1 and #2** — a measured, large
-cost gap — then #3.
+honest negative results).
+
+**Update after the decisive run:** the cost payoff is **regime-dependent and small
+in spatial domains** (~1.05× even under forced grid contention), because grid
+conflict rates are inherently low. Two honest paths:
+- **(a) Lead with safety + regime characterization** — "repair helps only at high
+  contention intensity; grids don't reach it" is a clean, defensible result that
+  does not overclaim. Strong workshop / solid-venue paper.
+- **(b) Chase the high-rho regime** — build a resource-scarce (dining-philosophers)
+  domain where most actions contend, to demonstrate the large gap the scaling law
+  predicts. Higher ceiling, but must avoid looking cherry-picked.
+
+Top-tier now hinges on (b) landing a large, *credible* gap; if it doesn't, (a) is
+the honest paper.
