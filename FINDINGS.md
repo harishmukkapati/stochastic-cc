@@ -69,8 +69,38 @@ rho ≈ 0.05 ⇒ replan ≈ 1.05, repair ≈ 1.01 ⇒ ratio ~1.04. The measureme
 
 **Implication:** the spatial grid (MAPF) is a *low-benefit regime* for the cost
 story. A large gap requires a **resource-scarce domain** (many agents, few shared
-resources — dining-philosophers style) that pushes rho high. That is a different
-experiment, and must be framed carefully to avoid looking cherry-picked.
+resources — dining-philosophers style) that pushes rho high.
+
+### Resource-scarce domain (`resource_bench.py`) — the favorable regime
+
+Model: M shared resources, N agents (N > M), each repeatedly claim/hold/release
+(claim = atomic commit). With **hold time** + **shared preference** (agents want
+the same resource), contention becomes real (conflicts/claim 25–74) and the gap
+opens:
+
+| regime | replan/repair gap |
+|---|---|
+| grid (low rho) | ~1.05× |
+| resources M=4, hold | ~1.8–1.95× |
+| resources M=8, hold | **~2.4×** (N/M=2) |
+
+Two refinements to the thesis (both important, both honest):
+
+1. **The benefit has two mechanisms, not one.** (a) *Feasibility* `q` — a fallback
+   succeeds (dominates in open/low-occupancy regimes). (b) *Amortization* — repair
+   tries all M alternatives the oracle already ranked, per single oracle call,
+   while replan re-calls the oracle on every conflict. In the scarce+hold regime
+   **`q` collapses to ~0 yet repair still wins ~2.4×** purely by amortization. The
+   gap scales with M (the option count / branching factor).
+2. **The naive `1/(1-q)` law is not achieved**, because contention intensity and
+   feasibility are **anti-correlated**: when conflicts are frequent (low p), free
+   alternatives are scarce (low q). The real gap is bounded (~2–3×), not 10×.
+
+So the honest cost contribution is: **repair amortizes the expensive oracle over
+the alternatives it already produced; the benefit is real, bounded (~2–3×),
+scales with option count, and is regime-dependent (large for scarce held
+resources, negligible for open grids).** Pending: confirm with a real LLM planner
+in the scarce regime.
 
 ## 5. Scaling law and cost projections
 
