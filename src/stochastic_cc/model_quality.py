@@ -97,7 +97,9 @@ def fig_trend(data: dict, path: str) -> None:
     ax.set_xlabel("planner size (B params)")
     ax.set_ylabel("repair benefit  (replan / repair oracle calls)")
     ax.set_yscale("log")
-    ax.set_title("Repair benefit shrinks as planner quality rises")
+    ax.axhline(1.0, color="gray", ls=":", lw=1)
+    ax.set_title("Repair benefit is non-monotonic in planner quality\n"
+                 "(peaks for mid-tier models that deterministically thrash)")
     ax.grid(True, which="both", alpha=0.3)
     fig.tight_layout()
     fig.savefig(path, dpi=130)

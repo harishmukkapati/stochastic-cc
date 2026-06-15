@@ -217,3 +217,36 @@ about as efficiently as expensive ones.* Top-tier on the cost angle is **not**
 supported. The strongest, most defensible contributions are: (1) the verified
 safety + atomic-commit characterization, (2) the regime map (when/why repair
 helps), and (3) the cheap-model-equalizer result with its honest limits.
+
+## 9. Converged results (Tier 1 + Tier 2)
+
+Three-model study (M=8, N=16; `equalizer.png`, `model_quality_trend.png`):
+
+| model | replan oracle/claim | repair oracle/claim | ratio |
+|---|---|---|---|
+| 3b  | ~6 | ~7 | ~0.9× (repair ≈ neutral) |
+| 7b  | ~310 | ~8 | ~38× |
+| 14b | ~19 | ~10 | ~1.9× |
+
+- **The benefit is NON-MONOTONIC in planner quality** — it *peaks for mid-tier
+  models*. A very weak model (3b) scatters (low contention → repair neutral or
+  slightly worse); a mid model (7b) deterministically thrashes (repair huge);
+  a strong model (14b) re-plans competently (repair mild). So "benefit shrinks
+  with quality" is **false** as stated; the honest curve peaks in the middle.
+- **The robust, defensible claim is the equalizer:** *repair keeps oracle cost
+  low and stable (~7–10/claim) across all models, while replan is erratic and
+  model-dependent (6–310).* Repair removes the catastrophic tail.
+- **Branching (mock, `branching_gap.png`):** repair benefit grows with the number
+  of shared resources M (1.0× at M=2 → ~2.4× at M=8–16), confirming the
+  amortization mechanism scales with option count.
+- **Safety generality (`test_document.py`):** off-grid serializable read-modify-
+  write on shared "document" counters — no lost updates, version == commit count.
+  Safety holds beyond the spatial domain.
+
+**Final honest framing for the preprint.** Lead with: (1) *verified* safety
+(formal + empirical, two domains); (2) the characterization — repair's benefit is
+governed by contention and option count, via feasibility + amortization, and is
+non-monotonic in planner quality; (3) the equalizer — repair makes coordination
+cost stable and low across models, eliminating naive replan's catastrophic tail.
+This is an honest, well-supported workshop/preprint; the cost angle is a
+characterization, not an unconditional win.
