@@ -183,6 +183,7 @@ def llm_factory(model: str = "qwen2.5:7b-instruct", cache=None) -> PlannerFactor
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--planner", choices=["mock", "llm"], default="mock")
+    ap.add_argument("--model", default="qwen2.5:7b-instruct")
     ap.add_argument("--modes", default="scatter,bottleneck")
     ap.add_argument("--agents", default="2,3,4,5,6")
     ap.add_argument("--policies", default="replan,repair")
@@ -203,15 +204,16 @@ def main() -> None:
         factory = mock_factory()
     else:
         from .agent.llm_planner import PromptCache
-        cache = PromptCache(os.path.join(".cache", "sweep_qwen.json"))
-        factory = llm_factory(cache=cache)
+        cache = PromptCache(os.path.join(".cache", f"sweep_{args.model.replace(':', '_')}.json"))
+        factory = llm_factory(model=args.model, cache=cache)
 
     conditions = [Condition(mode=m, n_agents=n, policy=p,
                             width=args.width, height=args.height, max_steps=args.max_steps)
                   for m in modes for n in agents for p in policies]
-    out_json = os.path.join(RESULTS_DIR, f"measure_{args.planner}.json")
-    q_png = os.path.join(RESULTS_DIR, f"measure_{args.planner}_q.png")
-    cost_png = os.path.join(RESULTS_DIR, f"measure_{args.planner}_cost.png")
+    tag = args.planner if args.planner == "mock" else f"llm_{args.model.replace(':', '_')}"
+    out_json = os.path.join(RESULTS_DIR, f"measure_{tag}.json")
+    q_png = os.path.join(RESULTS_DIR, f"measure_{tag}_q.png")
+    cost_png = os.path.join(RESULTS_DIR, f"measure_{tag}_cost.png")
 
     print(f"planner={args.planner}  conditions={len(conditions)}  seeds={len(seeds)}", flush=True)
     rows: list[dict] = []
