@@ -91,8 +91,12 @@ def generate(
 
 def _scatter(rng: random.Random, w: int, h: int, n: int) -> Scenario:
     all_cells = [(x, y) for x in range(w) for y in range(h)]
-    picks = rng.sample(all_cells, 2 * n)
-    starts, goals = picks[:n], picks[n:]
+    if n > len(all_cells):
+        raise ValueError("n_agents exceeds grid cells")
+    # starts must be distinct (one agent per cell); goals are sampled
+    # independently (a goal may coincide with a start) so density can go high.
+    starts = rng.sample(all_cells, n)
+    goals = rng.sample(all_cells, n)
     agents = {f"agent_{i}": starts[i] for i in range(n)}
     goal_map = {f"agent_{i}": goals[i] for i in range(n)}
     return Scenario(w, h, agents, goal_map)
