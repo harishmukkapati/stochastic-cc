@@ -23,6 +23,8 @@ an LLM planner can be injected for the real measurement.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import random
 import tempfile
@@ -35,6 +37,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from .agent.llm_planner import make_ollama_generate
+from .agent.planner import PlanResult
 from .core.metrics import EventType, MetricsLogger, summarize
 from .core.store import SQLiteStore
 from .core.types import CommitStatus, Coord, Mutation, Precondition
@@ -64,11 +68,72 @@ class MockResourcePlanner:
         self.latency_s = plan_latency_s
         self.tokens = 1
 
-    def plan(self, cells: dict[Coord, object], agent: str) -> list[Coord]:
+    def plan(self, cells: dict[Coord, object], agent: str) -> PlanResult:
         ordered = sorted(cells.keys())  # shared preference by resource index
         free = [c for c in ordered if cells[c].occupant is None]
         held = [c for c in ordered if cells[c].occupant is not None]
-        return free + held
+        return PlanResult(candidates=free + held, latency_s=self.latency_s, tokens=self.tokens)
+
+
+class OllamaResourcePlanner:
+    """Real LLM planner for the resource domain: prompts the model to rank which
+    resource to request, then augments with the remaining resources so repair
+    always has code-level fallbacks. Returns a PlanResult (thread-safe)."""
+
+    def __init__(self, m: int, *, model: str = "qwen2.5:7b-instruct",
+                 host: str = "http://localhost:11434", temperature: float = 0.0,
+                 seed: int = 0, num_predict: int = 48, timeout: float = 60.0,
+                 cache=None, generate_fn=None):
+        self.m = m
+        self.model = model
+        self.temperature = temperature
+        self.seed = seed
+        self.cache = cache
+        self._generate = generate_fn or make_ollama_generate(
+            host, model, temperature, seed, num_predict, timeout)
+
+    def _prompt(self, cells: dict[Coord, object]) -> str:
+        lines = [f"  resource {i}: {'free' if cells[(i, 0)].occupant is None else 'held'}"
+                 for i in range(self.m)]
+        return (
+            f"There are {self.m} shared resources (indexed 0..{self.m - 1}) you can claim. "
+            "Status:\n" + "\n".join(lines) + "\n\n"
+            "Pick which resources to request, ranked best-first; prefer free ones. "
+            'Reply with ONLY JSON of resource indices, e.g. {"resources": [0, 2, 1]}.'
+        )
+
+    def _key(self, prompt: str) -> str:
+        return hashlib.sha256(f"{self.model}|{self.temperature}|{self.seed}|{prompt}".encode()).hexdigest()
+
+    def plan(self, cells: dict[Coord, object], agent: str) -> PlanResult:
+        prompt = self._prompt(cells)
+        key = self._key(prompt)
+        gen = self.cache.get(key) if self.cache else None
+        if gen is None:
+            gen = self._generate(prompt)
+            if self.cache is not None:
+                self.cache.put(key, gen)
+        try:
+            s, e = gen["response"].index("{"), gen["response"].rindex("}")
+            raw = json.loads(gen["response"][s:e + 1]).get("resources", [])
+        except (ValueError, json.JSONDecodeError):
+            raw = []
+        candidates: list[Coord] = []
+        for i in raw:
+            try:
+                c = (int(i), 0)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= c[0] < self.m and c not in candidates:
+                candidates.append(c)
+        # augment with remaining (free first, then held) -> repair fallbacks
+        ordered = sorted(cells.keys())
+        for c in [c for c in ordered if cells[c].occupant is None] + \
+                 [c for c in ordered if cells[c].occupant is not None]:
+            if c not in candidates:
+                candidates.append(c)
+        return PlanResult(candidates=candidates,
+                          latency_s=gen.get("latency_s", 0.0), tokens=gen.get("tokens", 0))
 
 
 def run_agent(store: SQLiteStore, planner, agent: str, m: int, policy: str,
@@ -82,12 +147,12 @@ def run_agent(store: SQLiteStore, planner, agent: str, m: int, policy: str,
         cells = {_res(i): store.get_cell(_res(i)) for i in range(m)}
         plan = planner.plan(cells, agent)
         metrics.log(agent, EventType.ORACLE_CALL,
-                    latency_s=getattr(planner, "latency_s", 0.0),
-                    tokens=getattr(planner, "tokens", 1))
-        if not plan:
+                    latency_s=plan.latency_s, tokens=plan.tokens)
+        candidates = plan.candidates
+        if not candidates:
             continue
 
-        first = plan[0]
+        first = candidates[0]
         rs, pc, mu = build_claim(agent, first, cells[first].version)
         metrics.log(agent, EventType.COMMIT_ATTEMPT)
         res = store.conditional_atomic_commit(rs, pc, mu)
@@ -95,7 +160,7 @@ def run_agent(store: SQLiteStore, planner, agent: str, m: int, policy: str,
         held_at = first if res.ok else None
 
         if not res.ok and policy == "repair":
-            for cand in plan[1:]:
+            for cand in candidates[1:]:
                 metrics.log(agent, EventType.REPAIR_ATTEMPT)
                 fresh = store.get_cell(cand)
                 if fresh.occupant is not None:
@@ -208,7 +273,8 @@ def main() -> None:
     import argparse
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--planner", choices=["mock"], default="mock")
+    ap.add_argument("--planner", choices=["mock", "llm"], default="mock")
+    ap.add_argument("--model", default="qwen2.5:7b-instruct")
     ap.add_argument("--resources", type=int, default=4)
     ap.add_argument("--agents", default="2,4,6,8,12,16")
     ap.add_argument("--seeds", type=int, default=6)
@@ -218,27 +284,48 @@ def main() -> None:
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     agent_counts = tuple(int(a) for a in args.agents.split(","))
-    pts = sweep(args.resources, agent_counts, range(args.seeds),
-                claims_target=args.claims, hold_s=args.hold)
-    path = os.path.join(RESULTS_DIR, f"resource_bench_{args.planner}_cost_gap.png")
-    plot(pts, args.resources, path, "mock planner")
 
-    print(f"resource-scarce contention: {args.resources} resources (mock planner)\n")
-    print(f"{'N':>3} {'policy':>7} {'oracle/claim':>13} {'conflicts/claim':>16} {'q':>5}")
-    for p in pts:
-        q = f"{p.q_mean:.2f}" if p.q_mean is not None else "n/a"
-        print(f"{p.n_agents:>3} {p.policy:>7} {p.oracle_per_claim_mean:>13.2f} "
-              f"{p.conflicts_per_claim_mean:>16.2f} {q:>5}")
+    factory = None
+    label = "mock planner"
+    tag = "mock"
+    if args.planner == "llm":
+        from .agent.llm_planner import PromptCache
+        cache = PromptCache(os.path.join(".cache", f"resource_{args.model.replace(':', '_')}.json"))
+
+        def factory(seed: int):
+            # fixed planner seed (temperature=0 => deterministic) so the prompt
+            # cache (<= 2^M distinct states) is shared across all runs/seeds.
+            return OllamaResourcePlanner(args.resources, model=args.model, seed=0, cache=cache)
+
+        label = args.model
+        tag = f"llm_{args.model.replace(':', '_')}"
+
+    path = os.path.join(RESULTS_DIR, f"resource_bench_{tag}_cost_gap.png")
+    print(f"resource-scarce contention: {args.resources} resources ({label})", flush=True)
+    print(f"{'N':>3} {'policy':>7} {'oracle/claim':>13} {'conflicts/claim':>16} {'q':>5}", flush=True)
+
+    pts: list[Point] = []
+    for n in agent_counts:
+        for policy in ("replan", "repair"):
+            p = run_point(n, args.resources, policy, list(range(args.seeds)),
+                          claims_target=args.claims, planner_factory=factory, hold_s=args.hold)
+            pts.append(p)
+            if args.planner == "llm":
+                cache.save()
+            plot(pts, args.resources, path, label)  # checkpoint figure each condition
+            q = f"{p.q_mean:.2f}" if p.q_mean is not None else "n/a"
+            print(f"{n:>3} {policy:>7} {p.oracle_per_claim_mean:>13.2f} "
+                  f"{p.conflicts_per_claim_mean:>16.2f} {q:>5}", flush=True)
 
     by_n: dict[int, dict[str, float]] = {}
     for p in pts:
         by_n.setdefault(p.n_agents, {})[p.policy] = p.oracle_per_claim_mean
-    print("\nreplan / repair cost ratio (higher = bigger repair win):")
+    print("\nreplan / repair cost ratio (higher = bigger repair win):", flush=True)
     for n in sorted(by_n):
         d = by_n[n]
         if d.get("repair", 0) > 0:
-            print(f"  N={n} (N/M={n / args.resources:.1f}): {d['replan'] / d['repair']:.2f}x")
-    print(f"\nfigure -> {path}")
+            print(f"  N={n} (N/M={n / args.resources:.1f}): {d['replan'] / d['repair']:.2f}x", flush=True)
+    print(f"\nfigure -> {path}", flush=True)
 
 
 if __name__ == "__main__":
