@@ -235,6 +235,7 @@ def build_move(agent: str, origin: Coord, target: Coord,
     preconditions = [
         Precondition(origin, "occupant", "eq", agent),
         Precondition(target, "occupant", "is_none"),
+        Precondition(target, "terrain", "ne", "wall"),
     ]
     mutations = [
         Mutation(origin, {"occupant": None}),
@@ -254,6 +255,7 @@ def build_push(agent: str, agent_cell: Coord, box_cell: Coord, dest: Coord,
         Precondition(box_cell, "obj", "not_none"),
         Precondition(dest, "occupant", "is_none"),
         Precondition(dest, "obj", "is_none"),
+        Precondition(dest, "terrain", "ne", "wall"),
     ]
     mutations = [
         Mutation(agent_cell, {"occupant": None}),
