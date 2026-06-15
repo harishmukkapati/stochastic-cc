@@ -125,15 +125,34 @@ the oracle's ranked alternatives under contention.**
 - A "smarter replan" that reuses the ranked list *is* repair — so this is partly
   a statement about the naive baseline.
 
-**Robustness checks still owed:** raise `max_attempts` so replan completes all
-claims (removes cap distortion); add a `temperature>0` replan baseline (show it's
-not *purely* determinism). With those, this is a strong, defensible headline.
+**Robustness result (uncapped, 5 seeds, 5 agent-counts, two models):**
 
-So the honest cost contribution: **repair amortizes the expensive oracle over the
-alternatives it already produced. Negligible on open grids; ~2–3× in scarce
-domains with a deterministic-but-unbiased planner; one-to-two orders of magnitude
-with a real (deterministic, biased) LLM under contention, because naive replan
-thrashes.**
+| N/M=8 | 7b replan/repair | 14b replan/repair |
+|---|---|---|
+| 8 | **210×** | 1.18× |
+| 12 | 38× | 0.46× |
+| 16 | 27× | 1.33× |
+| 20 | 26× | 1.92× |
+| 24 | 39× | 2.23× |
+
+**The gap collapses with a better model.** 7b replan costs 210–337 oracle
+calls/claim (it thrashes — re-proposes contested resources); 14b replan costs
+only 1–19 (it re-plans competently, respects occupancy). So the dramatic 7b gap
+was **largely a weak-model artifact**, not a fundamental property. Uncapping made
+7b look *worse* (confirming it wasn't a cap artifact) but the **two-model
+comparison is decisive: the large gap is planner-quality-dependent.**
+
+So the honest cost contribution, **after robustness**: the gap is **dominated by
+planner quality**.
+- Strong model (14b): replan is competent → repair buys only **~1–2×**.
+- Weak model (7b): replan thrashes on contested resources → repair buys **25–210×**.
+
+The defensible framing is therefore **not** "repair saves 100×". It is:
+**semantic repair is an *equalizer for cheap/weak models* — it lets a weak model
+coordinate about as cost-efficiently as a strong one** (7b+repair ≈ 1–9
+calls/claim ≈ 14b+replan), without paying for the bigger model. The headline
+"orders-of-magnitude" number is real only for weak planners and must not be
+generalized.
 
 ## 5. Scaling law and cost projections
 
@@ -186,11 +205,15 @@ conflict rates are inherently low. Two honest paths:
 Top-tier now hinges on (b) landing a large, *credible* gap; if it doesn't, (a) is
 the honest paper.
 
-**Update after the resource-scarce LLM run:** (b) **landed a large gap** — ~45–100×
-in oracle calls/claim with a real LLM under resource contention. This materially
-lifts the paper *if it survives the robustness checks* (raise max_attempts;
-temperature>0 replan). The credible, defensible claim is: "naive replan's oracle
-cost grows without bound under contention while repair stays flat; in resource-
-scarce settings with a real LLM the gap is 1–2 orders of magnitude." That is a
-genuinely strong result — pending hardening so reviewers can't dismiss it as a
-capped/deterministic artifact.
+**Update after the resource-scarce LLM run:** (b) showed a large gap (~45–210×)
+with the 7b model.
+
+**Update after robustness (two models):** the large gap **did not survive a
+stronger model** — 14b shows only ~1–2×. The gap is **planner-quality-dependent**,
+so the "orders of magnitude" headline is not generalizable. This pulls the result
+back to a **solid workshop/preprint** with an honest, still-interesting story:
+*safety is proven; repair is an equalizer that lets cheap/weak models coordinate
+about as efficiently as expensive ones.* Top-tier on the cost angle is **not**
+supported. The strongest, most defensible contributions are: (1) the verified
+safety + atomic-commit characterization, (2) the regime map (when/why repair
+helps), and (3) the cheap-model-equalizer result with its honest limits.
