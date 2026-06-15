@@ -9,4 +9,5 @@ results/
 *.db-wal
 *.db-shm
 *.jsonl
+.cache/
 .DS_Store

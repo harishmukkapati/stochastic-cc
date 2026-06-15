@@ -88,15 +88,17 @@ class RunResult:
 
 
 def run_scenario(store: SQLiteStore, scenario: Scenario, *, policy: str = "repair",
-                 plan_latency_s: float = 0.0, radius: int = 1, max_steps: int = 300,
-                 tokens: int = 1, metrics: Optional[MetricsLogger] = None) -> RunResult:
+                 planner: Optional[Planner] = None, plan_latency_s: float = 0.0,
+                 radius: int = 1, max_steps: int = 300, tokens: int = 1,
+                 metrics: Optional[MetricsLogger] = None) -> RunResult:
     if scenario.is_push_task:
-        raise NotImplementedError("MockPlanner handles reach tasks; push agents come later")
+        raise NotImplementedError("planners handle reach tasks; push agents come later")
 
     apply_scenario(store, scenario)
     metrics = metrics or MetricsLogger(run_id=f"{scenario.mode}-{policy}")
-    planner = MockPlanner(scenario.width, scenario.height, scenario.walls,
-                          plan_latency_s=plan_latency_s, tokens=tokens)
+    if planner is None:
+        planner = MockPlanner(scenario.width, scenario.height, scenario.walls,
+                              plan_latency_s=plan_latency_s, tokens=tokens)
     client = LocalClient(store, metrics, radius=radius)
 
     reached: dict[str, bool] = {}

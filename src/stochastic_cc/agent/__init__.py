@@ -7,10 +7,12 @@ all coordination is an infrastructure invariant.
 """
 
 from .client import LocalClient
+from .llm_planner import OllamaPlanner, PromptCache
 from .loop import RunResult, run_agent, run_scenario
 from .planner import MockPlanner, PlanResult, Planner
 
 __all__ = [
     "LocalClient", "Planner", "MockPlanner", "PlanResult",
+    "OllamaPlanner", "PromptCache",
     "run_agent", "run_scenario", "RunResult",
 ]
