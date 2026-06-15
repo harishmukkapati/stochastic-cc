@@ -1,0 +1,99 @@
+# Findings — living research record
+
+Companion to `PAPER.md` (the locked contribution statement). This logs what we
+have actually established, with numbers and honest caveats. Update as results land.
+
+---
+
+## Status of the three pillars (Paper C)
+
+| Pillar | State | Evidence |
+|---|---|---|
+| Safety (no collisions) | **Established** | Exhaustive checker + 40+ real-LLM conditions, all 0 collisions |
+| "Don't lock the oracle" | **Established** | Cost model + first principles; vindicated by design |
+| Cost payoff (repair < replan) | **Partial** | Clear in controlled microbench (mock); not yet large in organic real-LLM runs |
+
+---
+
+## 1. Thesis evolution (and the key methodological lesson)
+
+- **Paper A** ("pessimism beats optimistic frameworks") — *dead*. It held only
+  under a too-generous *linear* queueing model.
+- **Paper B** ("adaptive cost-aware control wins") — *weak*. Adaptivity buys ~0%
+  because one fixed policy is already near-optimal.
+- **Paper C** ("don't lock the oracle; optimistic + semantic repair; `q` is the
+  decisive variable") — *survived*.
+
+**Lesson:** the optimism/pessimism winner *flipped* when we replaced linear with
+realistic M/M/1 queueing (`results/fig4_model_sensitivity.png`). The simulation
+alone cannot settle the quantitative question — `q`, latency, and contention must
+be **measured**. This humility is baked into Paper C.
+
+## 2. Safety — proven
+
+- **Formal (exhaustive):** `stochastic_cc.verify` enumerates all interleavings for
+  2 agents / 2×2 grid. Atomic commit: **987 states, zero violations**. Naive
+  check-then-act: **counterexample found** (agent overwritten). TLA+ model in
+  `spec/CAC.tla`.
+- **Empirical:** **0 collisions** across every run — 24 (7b) + 16 (14b) real-LLM
+  conditions, 2–10 agents, scatter/crossing/bottleneck.
+- **Mechanism:** atomicity at commit (not optimism, not prompting) is the guarantee.
+
+## 3. Repair feasibility `q` — measured
+
+- High in open space, declines with contention (the thesis shape):
+  - 14b bottleneck: `q` ≈ 1.00 (n=4) → ~0.70 (n=10).
+  - Microbench (mock, 5×5): `q` 1.00 → 0.79 as agents 2 → 12.
+- `q` is the lever for the whole cost story and is **geometry-dependent**
+  (branching factor) — motivating the resource-graph generalization.
+
+## 4. Cost gap (repair vs replan) — the open frontier
+
+- **Controlled microbench (mock, forced contention):** repair's cost-per-progress
+  stays ~flat while replan climbs; **gap widens to ~1.35×** at n=10
+  (`results/microbench_mock_cost_gap.png`). First clean demonstration.
+- **Organic real-LLM sweeps:** **no clear gap** — replan ≈ repair oracle counts
+  (e.g. 14b bottleneck n=10: 472 vs 442). Root cause: conflict counts stay low
+  (1–13/condition) because weak planners don't *sustain* contention.
+- **In progress:** forced-contention microbench with a real LLM (long think-window
+  widens the TOCTOU window) → `results/microbench_llm_cost_gap.png`. This is the
+  decisive measurement.
+
+## 5. Scaling law and cost projections
+
+- Oracle calls/move: replan = `1/p`, repair = `1 + (1-q)(1-p)/p`, `p = e^{-rho}`.
+- **Cost-reduction factor → `1/(1-q)`** as contention rises (q=0.9 → 10×, 0.95 →
+  20×). Interactive canvas: `cost-at-scale.canvas.tsx`.
+- **Experiment cost (DeepSeek `deepseek-chat`):** a standard paper sweep is
+  ~$5–20; an ambitious campaign with 1,000-agent runs is low hundreds. Money is
+  not a constraint; **throughput / rate limits** are (replan needs ~4.5× the
+  inference calls at busy contention).
+
+## 6. What's built (all tested, pushed)
+
+```
+core/    types · store (CAC, serializable) · metrics (q pipeline) · engine
+service/ FastAPI /state + /action over the CAC (stateless)
+env/     seeded contention testbed (scatter/crossing/bottleneck)
+agent/   blind-operator loop · MockPlanner · OllamaPlanner · repair/replan
+top      analytic + sim + experiments (kill-switch) · measure (sweeps) ·
+         microbench (forced contention) · verify (exhaustive checker)
+spec/    CAC.tla (+ how to run TLC)
+```
+43 tests green.
+
+## 7. Open questions / next
+
+1. **Does the cost gap appear & grow with a real LLM under forced contention?**
+   (running) — the make-or-break for a top-tier claim.
+2. **Magnitude at scale** — need a regime where the gap is large, not ~1.3×.
+3. **Generality** — abstract the substrate to an arbitrary resource graph; sweep
+   branching factor (turns "MAPF paper" into "coordination over shared resources").
+4. **Baselines (P5)** — faithful Atomix/SagaLLM/ALAS comparators.
+5. **Differentiation** from Saga / long-lived-transaction literature.
+
+## 8. Honest current verdict
+
+Workshop / solid-venue worthy **now** (verified artifact + characterization +
+honest negative results). Top-tier hinges on **#1 and #2** — a measured, large
+cost gap — then #3.
