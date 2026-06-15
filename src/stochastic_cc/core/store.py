@@ -80,6 +80,8 @@ class SQLiteStore:
             )
             """
         )
+        # index makes authoritative agent lookup O(1)-ish even at scale
+        self._conn().execute("CREATE INDEX IF NOT EXISTS idx_occupant ON cells(occupant)")
 
     # --- admin / setup helpers (not the hot path) ------------------------
     def reset(self, width: int, height: int) -> None:
@@ -123,6 +125,13 @@ class SQLiteStore:
 
     def get_cells(self, coords: Iterable[Coord]) -> dict[Coord, Cell]:
         return {c: self.get_cell(c) for c in coords}
+
+    def find_agent(self, agent_id: str) -> Coord | None:
+        """Authoritative position of an agent (where it currently occupies a cell)."""
+        row = self._conn().execute(
+            "SELECT x, y FROM cells WHERE occupant=? LIMIT 1", (agent_id,)
+        ).fetchone()
+        return (row["x"], row["y"]) if row is not None else None
 
     def window(self, center: Coord, radius: int) -> dict[Coord, Cell]:
         cx, cy = center

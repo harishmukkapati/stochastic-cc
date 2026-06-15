@@ -1,5 +1,12 @@
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
+build/
+dist/
 results/
+*.db
+*.db-wal
+*.db-shm
+*.jsonl
 .DS_Store
