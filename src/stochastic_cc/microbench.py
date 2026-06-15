@@ -48,13 +48,15 @@ class Point:
 
 
 def run_point(width: int, height: int, n_agents: int, policy: str,
-              seeds: list[int], max_steps: int, plan_latency_s: float = 0.0) -> Point:
+              seeds: list[int], max_steps: int, plan_latency_s: float = 0.0,
+              planner_factory=None) -> Point:
     opc, cpc, qs = [], [], []
     for seed in seeds:
         sc = generate(seed=seed, width=width, height=height, n_agents=n_agents, mode="scatter")
         store = SQLiteStore(os.path.join(tempfile.mkdtemp(prefix="mb_"), "m.db"))
-        res = run_scenario(store, sc, policy=policy, plan_latency_s=plan_latency_s,
-                           max_steps=max_steps)
+        planner = planner_factory(sc) if planner_factory else None
+        res = run_scenario(store, sc, policy=policy, planner=planner,
+                           plan_latency_s=plan_latency_s, max_steps=max_steps)
         s = res.summary
         committed = max(s["committed"], 1)
         opc.append(s["oracle_calls"] / committed)
@@ -73,18 +75,19 @@ def run_point(width: int, height: int, n_agents: int, policy: str,
 
 def density_sweep(width: int = 5, height: int = 5, agent_counts=(2, 4, 6, 8, 10, 12),
                   seeds=range(8), max_steps: int = 80,
-                  plan_latency_s: float = 0.002) -> list[Point]:
+                  plan_latency_s: float = 0.002, planner_factory=None) -> list[Point]:
     pts: list[Point] = []
     for n in agent_counts:
         if n >= width * height:
             continue
         for policy in ("replan", "repair"):
             pts.append(run_point(width, height, n, policy, list(seeds), max_steps,
-                                 plan_latency_s))
+                                 plan_latency_s, planner_factory=planner_factory))
     return pts
 
 
-def plot(points: list[Point], width: int, height: int, path: str) -> None:
+def plot(points: list[Point], width: int, height: int, path: str,
+         planner_label: str = "mock planner") -> None:
     fig, ax = plt.subplots(figsize=(8, 5))
     for policy, style in (("replan", dict(color="tab:red", ls="--", marker="o")),
                           ("repair", dict(color="tab:blue", ls="-", marker="o"))):
@@ -96,7 +99,7 @@ def plot(points: list[Point], width: int, height: int, path: str) -> None:
     ax.set_xlabel(f"agents on a {width}x{height} grid  (contention / density)")
     ax.set_ylabel("oracle calls per committed move  (cost per progress)")
     ax.set_title("Controlled contention: repair vs. replan cost\n"
-                 "(mock planner; lower is better)")
+                 f"({planner_label}; lower is better)")
     ax.grid(True, alpha=0.3)
     ax.legend()
     fig.tight_layout()
@@ -105,13 +108,37 @@ def plot(points: list[Point], width: int, height: int, path: str) -> None:
 
 
 def main() -> None:
-    os.makedirs(RESULTS_DIR, exist_ok=True)
-    width = height = 5
-    pts = density_sweep(width=width, height=height)
-    path = os.path.join(RESULTS_DIR, "microbench_cost_gap.png")
-    plot(pts, width, height, path)
+    import argparse
 
-    print(f"controlled contention on {width}x{height} grid (mock planner)\n")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--planner", choices=["mock", "llm"], default="mock")
+    ap.add_argument("--model", default="qwen2.5:7b-instruct")
+    ap.add_argument("--width", type=int, default=5)
+    ap.add_argument("--height", type=int, default=5)
+    ap.add_argument("--agents", default="2,4,6,8,10,12")
+    ap.add_argument("--seeds", type=int, default=8)
+    ap.add_argument("--max-steps", type=int, default=80)
+    args = ap.parse_args()
+
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    width, height = args.width, args.height
+    agent_counts = tuple(int(a) for a in args.agents.split(","))
+
+    planner_factory = None
+    if args.planner == "llm":
+        from .agent.llm_planner import PromptCache
+        from .measure import llm_factory
+        cache = PromptCache(os.path.join(".cache", f"microbench_{args.model.replace(':', '_')}.json"))
+        planner_factory = llm_factory(model=args.model, cache=cache)
+
+    pts = density_sweep(width=width, height=height, agent_counts=agent_counts,
+                        seeds=range(args.seeds), max_steps=args.max_steps,
+                        planner_factory=planner_factory)
+    path = os.path.join(RESULTS_DIR, f"microbench_{args.planner}_cost_gap.png")
+    label = args.model if args.planner == "llm" else "mock planner"
+    plot(pts, width, height, path, planner_label=label)
+
+    print(f"controlled contention on {width}x{height} grid ({args.planner} planner)\n")
     print(f"{'n':>3} {'policy':>7} {'oracle/commit':>14} {'conflicts/commit':>17} "
           f"{'q':>5} {'collisions':>10}")
     for p in pts:
