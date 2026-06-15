@@ -24,8 +24,9 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from ..core.metrics import EventType, MetricsLogger
-from ..core.store import SQLiteStore, build_move, build_push
+from ..core import engine
+from ..core.metrics import MetricsLogger
+from ..core.store import SQLiteStore
 from ..core.types import Cell, CommitResult, CommitStatus, Coord
 
 _STATUS_TO_HTTP = {
@@ -72,9 +73,7 @@ def create_app(store: SQLiteStore, metrics: Optional[MetricsLogger] = None,
     app.state.store = store
     app.state.metrics = metrics
 
-    def _commit_response(agent_id: str, result: CommitResult) -> JSONResponse:
-        metrics.log(agent_id, EventType.COMMIT_RESULT, status=result.status.value,
-                    reason=result.reason)
+    def _commit_response(result: CommitResult) -> JSONResponse:
         body: dict = {"status": result.status.value, "reason": result.reason}
         if result.ok:
             body["versions"] = {f"{x},{y}": v for (x, y), v in result.versions.items()}
@@ -84,43 +83,36 @@ def create_app(store: SQLiteStore, metrics: Optional[MetricsLogger] = None,
 
     @app.get("/state/{agent_id}")
     def get_state(agent_id: str):
-        pos = store.find_agent(agent_id)
-        if pos is None:
+        obs = engine.perceive(store, agent_id, radius=radius, metrics=metrics)
+        if obs is None:
             return JSONResponse(status_code=404, content={"error": "agent_not_found"})
-        window = store.window(pos, radius)
-        metrics.log(agent_id, EventType.PERCEIVE, position=list(pos), radius=radius)
         return {
             "agent_id": agent_id,
-            "position": list(pos),
+            "position": list(obs.position),
             "radius": radius,
-            "cells": [_cell_dict(c) for c in window.values()],
+            "cells": [_cell_dict(c) for c in obs.cells.values()],
         }
 
     @app.post("/action/move")
     def post_move(req: MoveRequest):
-        metrics.log(req.agent_id, EventType.COMMIT_ATTEMPT, type="move",
-                    target=list(req.target))
         versions = _versions(req.versions)
         if req.origin not in versions or req.target not in versions:
             return JSONResponse(status_code=400,
                                 content={"error": "versions must include origin and target"})
-        rs, pc, mu = build_move(req.agent_id, req.origin, req.target, versions)
-        result = store.conditional_atomic_commit(rs, pc, mu)
-        return _commit_response(req.agent_id, result)
+        result = engine.apply_move(store, req.agent_id, req.origin, req.target,
+                                   versions, metrics=metrics)
+        return _commit_response(result)
 
     @app.post("/action/push")
     def post_push(req: PushRequest):
-        metrics.log(req.agent_id, EventType.COMMIT_ATTEMPT, type="push",
-                    dest=list(req.dest))
         versions = _versions(req.versions)
         needed = {req.agent_cell, req.box_cell, req.dest}
         if not needed.issubset(versions):
             return JSONResponse(status_code=400,
                                 content={"error": "versions must include agent_cell, box_cell, dest"})
-        rs, pc, mu = build_push(req.agent_id, req.agent_cell, req.box_cell,
-                                req.dest, req.box_id, versions)
-        result = store.conditional_atomic_commit(rs, pc, mu)
-        return _commit_response(req.agent_id, result)
+        result = engine.apply_push(store, req.agent_id, req.agent_cell, req.box_cell,
+                                   req.dest, req.box_id, versions, metrics=metrics)
+        return _commit_response(result)
 
     @app.get("/healthz")
     def healthz():
