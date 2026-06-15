@@ -96,11 +96,44 @@ Two refinements to the thesis (both important, both honest):
    feasibility are **anti-correlated**: when conflicts are frequent (low p), free
    alternatives are scarce (low q). The real gap is bounded (~2–3×), not 10×.
 
-So the honest cost contribution is: **repair amortizes the expensive oracle over
-the alternatives it already produced; the benefit is real, bounded (~2–3×),
-scales with option count, and is regime-dependent (large for scarce held
-resources, negligible for open grids).** Pending: confirm with a real LLM planner
-in the scarce regime.
+### Real LLM in the scarce regime (`OllamaResourcePlanner`, qwen-7b, M=8, hold)
+
+The gap is **far larger with a real LLM than with the mock**:
+
+| N (agents) / M=8 | replan oracle/claim | repair oracle/claim | ratio |
+|---|---|---|---|
+| 8 (N/M=1) | 58 | 1.0 | ~58× |
+| 16 (N/M=2) | 201 | 2.0 | ~100× |
+| 24 (N/M=3) | 288 | 6.4 | ~45× |
+
+Repair stays ~flat (1–6 calls/claim); replan explodes to **tens–hundreds of
+oracle calls per claim**. (`results/resource_bench_llm_qwen2.5_7b-instruct_cost_gap.png`)
+
+**Why so much bigger than the mock (~2.4×):** the LLM at `temperature=0` is
+deterministic and positionally biased, so all agents re-propose the *same*
+contested resource. Naive **replan re-asks the model every conflict and gets the
+same blocked answer → it thrashes.** Repair asks once and falls back through the
+ranked list in code → stays cheap. So the gap measures **the cost of discarding
+the oracle's ranked alternatives under contention.**
+
+**Honest caveats (must be stated in the paper):**
+- Favorable regime (scarce, held resources, N≥M).
+- Magnitude is amplified by (a) deterministic thrashing and (b) a `max_attempts`
+  cap (replan agents may not finish all claims). The *direction* (replan cost
+  grows unbounded, repair stays flat) is robust; the exact ×number is regime /
+  model / cap dependent.
+- A "smarter replan" that reuses the ranked list *is* repair — so this is partly
+  a statement about the naive baseline.
+
+**Robustness checks still owed:** raise `max_attempts` so replan completes all
+claims (removes cap distortion); add a `temperature>0` replan baseline (show it's
+not *purely* determinism). With those, this is a strong, defensible headline.
+
+So the honest cost contribution: **repair amortizes the expensive oracle over the
+alternatives it already produced. Negligible on open grids; ~2–3× in scarce
+domains with a deterministic-but-unbiased planner; one-to-two orders of magnitude
+with a real (deterministic, biased) LLM under contention, because naive replan
+thrashes.**
 
 ## 5. Scaling law and cost projections
 
@@ -152,3 +185,12 @@ conflict rates are inherently low. Two honest paths:
 
 Top-tier now hinges on (b) landing a large, *credible* gap; if it doesn't, (a) is
 the honest paper.
+
+**Update after the resource-scarce LLM run:** (b) **landed a large gap** — ~45–100×
+in oracle calls/claim with a real LLM under resource contention. This materially
+lifts the paper *if it survives the robustness checks* (raise max_attempts;
+temperature>0 replan). The credible, defensible claim is: "naive replan's oracle
+cost grows without bound under contention while repair stays flat; in resource-
+scarce settings with a real LLM the gap is 1–2 orders of magnitude." That is a
+genuinely strong result — pending hardening so reviewers can't dismiss it as a
+capped/deterministic artifact.
