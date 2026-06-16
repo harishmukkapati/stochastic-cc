@@ -24,14 +24,16 @@ expensive, stochastic oracle (an LLM call). We compare two policies: **replan**
 the alternatives the oracle already produced, without a new call). Our central
 finding is a careful characterization, not an unconditional win: repair's benefit
 is governed by *contention intensity* and *option count*, is bounded because
-contention and repair-feasibility are anti-correlated, and is **non-monotonic in
-planner quality**. In open spatial domains the benefit is negligible (~1.05×); in
-resource-scarce domains it ranges from neutral (a 3B model) to ~30–200× (a 7B
-model that deterministically thrashes) to ~2× (a 14B model that re-plans
-competently). The robust, model-independent effect is that **repair keeps
-coordination cost low and stable while naive replan is erratic and
-model-dependent (6–310 oracle calls per action)** — i.e. repair acts as a *cost
-equalizer* that removes replan's catastrophic tail.
+contention and repair-feasibility are anti-correlated, and is **bimodal in
+planner capability**. Across nine models in two families (qwen2.5 0.5–32B,
+llama3 1–8B), there is a capability *threshold*: below it, naive replan thrashes
+(200–440 oracle calls per action) and repair saves 1–2 orders of magnitude; above
+it, replan is competent and repair is near-neutral (~1–3×). The threshold is
+family-specific and not a clean function of size. The robust, model-independent
+effect is that **repair keeps coordination cost low and stable (~1–17 calls per
+action) while naive replan is erratic and model-dependent (1.2–440)** — i.e.
+repair acts as *catastrophe-insurance against weak or unpredictable planners*,
+not a uniform speedup.
 
 ## 1. Introduction
 
@@ -174,28 +176,33 @@ Here repair wins via two mechanisms: *feasibility* (a fallback succeeds) and
 single call, while replan re-invokes per conflict). A mock planner shows the gap
 scales with `M` (1.0× at M=2 → ~2.4× at M=8–16; `results/branching_gap.png`).
 
-**Real LLMs and planner quality (the key nuance).** With real planners (M=8,
-N=16) the gap is **non-monotonic in model quality**
-(`results/model_quality_trend.png`):
+**Real LLMs and planner quality (the key nuance).** We sweep nine models across
+two families (qwen2.5 0.5–32B, llama3 1–8B) at M=8 and N∈{8,16,24,32}, 6 seeds
+(`results/capability_curve.png`, `results/capability_heatmap.png`). The benefit
+is **bimodal — there is a capability threshold**, not a smooth trend:
 
-| planner | replan calls/action | repair calls/action | ratio |
+| regime | models | replan/repair (N=16) | replan calls/action |
 |---|---|---|---|
-| qwen2.5-3B | ~6 | ~7 | ~0.9× |
-| qwen2.5-7B | ~310 | ~8 | ~30–200× |
-| qwen2.5-14B | ~19 | ~10 | ~2× |
+| **thrashers** (below threshold) | llama3-1B; qwen 0.5/1.5/3/7B | 11–235× | 200–440 |
+| **competent** (above threshold) | llama3-3/8B; qwen 14/32B | ~0.3–3× | 1–30 |
 
-A very weak model scatters (low contention, repair neutral); a mid-tier model
-deterministically thrashes (re-proposing contested resources → replan explodes,
-repair huge); a strong model re-plans competently (repair mild). The headline
-"orders of magnitude" applies only to the thrashing mid-tier regime and does not
-generalize.
+Below the threshold, naive replan re-proposes contested resources and thrashes
+(hundreds of calls per action); above it, replan re-plans competently and repair
+buys little (occasionally slightly negative at low contention). Critically, **the
+threshold is family-specific and not a clean function of size** — llama crosses
+between 1B and 3B, qwen only by 14B, and qwen-7B is a notable anomaly that still
+thrashes. So the governing variable is model *capability/behavior under
+contention*, not parameter count. The "orders of magnitude" benefit applies only
+to the thrashing regime and does not generalize.
 
-**The robust effect — repair as a cost equalizer** (`results/equalizer.png`).
-Across all models, **replan is erratic and model-dependent (6–310 calls/action)
-while repair is low and stable (~7–10)**. Repair removes naive replan's
-catastrophic tail, making coordination cost roughly independent of planner
-quality. Equivalently, a cheap model with repair coordinates about as
-cost-efficiently as an expensive model.
+**The robust effect — repair as catastrophe-insurance** (`results/equalizer.png`,
+`results/capability_heatmap.png`). Across all nine models and all contention
+levels, **replan is erratic and model-dependent (1.2–440 calls/action) while
+repair is low and stable (~1–17)**. Repair removes naive replan's catastrophic
+tail, making coordination cost roughly independent of planner quality. The
+practical value is therefore *insurance against weak or unpredictable planners*,
+not a uniform speedup: a cheap model with repair coordinates about as
+cost-efficiently as an expensive model, and a strong model gains little.
 
 ## 6. Discussion
 

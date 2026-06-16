@@ -250,3 +250,31 @@ non-monotonic in planner quality; (3) the equalizer — repair makes coordinatio
 cost stable and low across models, eliminating naive replan's catastrophic tail.
 This is an honest, well-supported workshop/preprint; the cost angle is a
 characterization, not an unconditional win.
+
+## 10. Capability campaign — 9 models, 2 families (supersedes §9's 3-model trend)
+
+Full sweep (M=8, N∈{8,16,24,32}, 6 seeds; `capability_curve.png`,
+`capability_heatmap.png`, `capability_scale_mock.png`, `capability.json`).
+The benefit is **bimodal — a capability threshold**, not a smooth curve:
+
+| regime | models | replan/repair (N=16) | replan calls/claim |
+|---|---|---|---|
+| **thrashers** (below threshold) | llama3-1B; qwen 0.5/1.5/3/7B | 11–235× | 200–440 |
+| **competent** (above threshold) | llama3-3/8B; qwen 14/32B | ~0.3–3× | 1–30 |
+
+- **Threshold is family-specific and NOT clean in size.** llama crosses between
+  1B→3B; qwen only by 14B; **qwen-7B is an anomaly that still thrashes** (44× at
+  N=16). So capability, not parameter count, is the governing variable.
+- **Equalizer holds robustly:** repair cost is stable (~1–17 calls/claim) across
+  all 9 models and all contention; replan is the wild, model-dependent variable
+  (1.2–440). Repair is essentially **catastrophe-insurance against weak/
+  unpredictable planners**; for strong planners it is near-neutral (occasionally
+  slightly negative at low contention, e.g. llama3-3/8B at N=16 → ~0.3–0.4×).
+- **Scale (mock):** gap plateaus ~2.1–2.4× from N=16 to N=128 (bounded-gain).
+
+**Cleanest honest headline:** *naive replan's coordination cost is erratic and
+ranges over two orders of magnitude depending on the model (and is catastrophic
+below a capability threshold); semantic repair makes the cost low and stable
+regardless. Repair's value is therefore insurance against weak/unpredictable
+planners, not a uniform speedup.* This is a genuinely nuanced, well-supported
+result for the preprint — still a characterization, not a top-tier bombshell.
