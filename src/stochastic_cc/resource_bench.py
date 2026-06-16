@@ -29,7 +29,7 @@ import os
 import random
 import tempfile
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import matplotlib
 
@@ -198,6 +198,7 @@ class Point:
     conflicts_per_claim_mean: float
     q_mean: float | None
     collisions: int
+    oracle_per_claim_samples: list[float] = field(default_factory=list)
 
 
 def run_point(n_agents: int, m_resources: int, policy: str, seeds: list[int],
@@ -239,6 +240,7 @@ def run_point(n_agents: int, m_resources: int, policy: str, seeds: list[int],
         conflicts_per_claim_mean=float(np.mean(cpc)),
         q_mean=float(np.mean(qs)) if qs else None,
         collisions=collisions,
+        oracle_per_claim_samples=list(opc),
     )
 
 
