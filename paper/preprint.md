@@ -195,6 +195,14 @@ thrashes. So the governing variable is model *capability/behavior under
 contention*, not parameter count. The "orders of magnitude" benefit applies only
 to the thrashing regime and does not generalize.
 
+**Mechanism (`diagnose.py`).** Probing each model's top pick over many resource
+states shows that most thrashing is **occupancy-blindness**: weak models (qwen
+≤3B, llama-1B) propose an *already-held* resource as the top choice (`P(held)`
+0.33–0.48), which replan re-proposes every conflict. qwen-7B is an exception — it
+is occupancy-aware (`P(held)=0.00`) yet still thrashes — indicating a second,
+*dynamic* failure mode (spin-waiting under near-saturation) not visible in static
+probes (see Limitations).
+
 **The robust effect — repair as catastrophe-insurance** (`results/equalizer.png`,
 `results/capability_heatmap.png`). Across all nine models and all contention
 levels, **replan is erratic and model-dependent (1.2–440 calls/action) while
@@ -236,6 +244,13 @@ We state these prominently because they bound the claims.
   projections (e.g. on DeepSeek pricing) are directional, not measured at scale.
 - **Determinism.** Some of the mid-tier gap is amplified by temperature-0
   determinism; the two-model comparison, not a temperature sweep, is our control.
+- **Replan magnitude is partly a timing artifact.** Under near-saturation,
+  waiting agents spin-wait via replan; the number of spins depends on plan
+  latency relative to resource hold time (and thus on cache-hit rate and model
+  speed). The exact replan ×numbers — especially for occupancy-aware thrashers
+  like qwen-7B — should be read as order-of-magnitude, not precise. The robust
+  claims (stable repair cost; occupancy-blind models thrash; replan is erratic)
+  do not depend on the precise magnitudes.
 
 ## 8. Conclusion
 

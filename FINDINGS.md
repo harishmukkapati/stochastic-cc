@@ -278,3 +278,31 @@ below a capability threshold); semantic repair makes the cost low and stable
 regardless. Repair's value is therefore insurance against weak/unpredictable
 planners, not a uniform speedup.* This is a genuinely nuanced, well-supported
 result for the preprint — still a characterization, not a top-tier bombshell.
+
+## 11. Mechanism diagnostic + the qwen-7B anomaly (`diagnose.py`)
+
+We probed each model's top pick over many resource states
+(`results/diagnose_thrash.png`):
+
+| model | P(top = held) | thrash N=16 |
+|---|---|---|
+| qwen 0.5/1.5/3B, llama-1B | 0.33–0.48 | 11–235× |
+| qwen 7B | **0.02** | **44×** |
+| qwen 14/32B, llama-3/8B | 0.00 | ~0.3–3× |
+
+- **Most thrashing is explained by occupancy-blindness:** weak models propose an
+  *already-held* resource as their top choice; under replan that pick is
+  re-proposed every conflict → thrash. Repair falls through to the free
+  alternatives the planner also listed → rescued.
+- **qwen-7B is an unexplained anomaly by static analysis:** it is occupancy-aware
+  (P(held)=0.00 even with one free resource) and shares the same positional bias
+  as the competent models, yet still thrashes 44×. Its thrashing is *dynamic*,
+  not visible in single-state probes.
+- **Likely cause + honest caveat:** near saturation, waiting agents spin-wait via
+  replan (re-perceive → re-plan → fail, very fast on cache hits). The *count* of
+  these spins depends on plan latency relative to hold time, which is sensitive
+  to cache-hit rate and model speed. **So the exact replan magnitude is partly a
+  timing artifact**, not purely reasoning quality. The robust claims survive
+  (repair cost is stable/low; occupancy-blind models thrash; replan is erratic),
+  but the precise ×numbers for occupancy-aware thrashers like 7B should be
+  reported with this caveat.
