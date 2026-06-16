@@ -1,7 +1,7 @@
 # Don't Lock the Oracle: Atomic Commits and Semantic Repair for LLM Multi-Agent Coordination
 
-**[Author Name]**
-*Independent researcher*
+**Harish Mukkapati**
+*Georgia Institute of Technology* · `hmukkapati3@gatech.edu`
 Code and data: `https://github.com/harishmukkapati/stochastic-cc`
 
 *Preprint, June 2026.*
