@@ -49,6 +49,11 @@ above it, replan is competent and repair is approximately neutral
 coordination cost low and stable ($\approx 1$--$17$ calls per action) while naive
 replan is erratic and model-dependent ($1.2$--$440$). Repair thus behaves as
 insurance against weak or unpredictable planners rather than as a uniform speedup.
+We position this as an empirical characterization complementary to recent
+transactional-agent systems --- which target effect-settlement safety (Atomix) and
+planning-time efficiency (ALAS, SagaLLM) --- rather than as a new coordination
+mechanism: the atomic-commit substrate we use is their optimistic-concurrency
+baseline, and the capability-dependence of the cost is the dimension we add.
 \end{abstract}
 
 \section{Introduction}
@@ -68,20 +73,24 @@ unverified outputs. The second is the \emph{time-of-check-to-time-of-use} (TOCTO
 race, in which the latency of an LLM call opens a wide window during which the
 perceived state becomes stale before the agent acts.
 
-This paper makes three contributions. (1)~A decoupled architecture
-(Section~\ref{sec:design}) in which LLMs are blind operators over a single
-atomic-commit primitive, and in which conflict handling is an infrastructure policy
-rather than prompt engineering. (2)~A safety result (Section~\ref{sec:safety}): the
-CAC is free of collisions and lost updates, established by an exhaustive state-space
-checker and a TLA+ model and confirmed empirically across spatial, resource, and
-document domains. (3)~A cost characterization (Section~\ref{sec:cost}): we formalize
-the expensive-stochastic-oracle regime, derive a scaling relation, and measure when
-semantic repair reduces oracle cost, finding the benefit bounded, regime-dependent,
-and bimodal in planner capability. Section~\ref{sec:limits} details the limitations;
-the contribution is a characterization of the conditions under which semantic repair
-reduces oracle cost, not an unconditional improvement.
+The mechanism we build on is classical and, as we discuss in
+Section~\ref{sec:related}, is already present in prior agent systems; our
+contribution is empirical and narrow. (1)~Our primary result
+(Section~\ref{sec:cost}): a characterization of the \emph{oracle-invocation cost}
+of conflict handling under multi-agent contention, showing that the advantage of
+reusing an LLM's ranked output (\emph{repair}) over re-querying it (\emph{replan})
+is \emph{bimodal in planner capability} --- catastrophic savings below a
+family-specific capability threshold, near-neutral above it --- with an
+occupancy-blindness mechanism that explains most of the effect. To our knowledge
+this capability-dependence is not reported by prior transactional-agent work, which
+studies safety (Atomix) or planning-time token savings for a single model (ALAS).
+(2)~A supporting safety result (Section~\ref{sec:safety}): we adopt a classical
+atomic-commit substrate and \emph{verify} it (exhaustive state-space check plus a
+TLA+ model), with zero collisions across spatial, resource, and document domains.
+We present this as a characterization, not an unconditional improvement, and
+Section~\ref{sec:limits} states the limits plainly.
 
-\section{Background and related work}
+\section{Background and related work}\label{sec:related}
 
 \paragraph{Wave-one multi-agent systems.} Systems such as ChatDev
 \citep{qian2023chatdev}, MetaGPT \citep{hong2023metagpt}, and Generative Agents
@@ -90,14 +99,25 @@ control over shared mutable state. They provide no causal ordering across dialog
 chains, a publish--subscribe message pool without version vectors, or per-agent
 isolated memory that precludes shared manipulation altogether.
 
-\paragraph{Transactional agent frameworks.} Recent systems (2025--2026) add
-transaction-like semantics: optimistic execution with compensating actions,
-Saga-style decomposition with validation agents, versioned execution logs with
-localized repair, and reinforcement-learned adaptive locking.% TODO: cite Atomix, SagaLLM, ALAS
-\ We observe that, for state that can be committed atomically, much of this
-machinery reduces to a single serializable commit: optimistic compensation is
-unnecessary when nothing is applied until all resources are secured, and multi-step
-rollback is unnecessary when multi-resource actions commit all-or-nothing.
+\paragraph{Transactional agent frameworks.} A recent line (2025--2026) adds
+transaction-like semantics to LLM agents, and we position against it explicitly
+because it overlaps substantially with the mechanisms used here.
+\emph{SagaLLM}~\citep{chang2025sagallm} brings the Saga pattern, an independent
+validation agent, and persistent context to multi-agent \emph{planning}
+(REALM-bench). \emph{ALAS}~\citep{geng2025alas} adds versioned execution logs and
+\emph{localized repair} that edits only the minimal disrupted region of a plan;
+on job-shop scheduling it reports large efficiency gains over global recompute
+(roughly $60\%$ fewer tokens). \emph{Atomix}~\citep{mohammadi2026atomix} provides
+transactional settlement of tool effects through sealing, per-resource frontiers,
+and effect-class commit, and evaluates a suite of mechanism-matched baselines
+(Saga-compensation, OCC-revalidate-and-retry, workflow/per-call locks, TCC,
+checkpoint-replay). We do not claim novelty over these systems at the mechanism
+level: our atomic commit is their optimistic-concurrency / scope-on-read +
+abort-on-stale baseline, and our conflict-handling ``semantic repair'' is, in
+spirit, ALAS's localized repair. Our scope is narrower and complementary
+(Section~\ref{sec:cost}): we characterize the \emph{oracle-invocation cost} of the
+conflict-handling policy under multi-agent contention and, in particular, its
+dependence on planner capability --- a dimension these systems do not study.
 
 \paragraph{Classical concurrency control.} Optimistic concurrency control
 \citep{kung1981optimistic}, multiversion concurrency control, and serializability are
